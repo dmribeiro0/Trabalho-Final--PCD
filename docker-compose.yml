@@ -1,14 +1,36 @@
-# Esqueleto exemplo, valores certos a definir ainda ...
-
 services:
-  cuda-env:
-    image: nvidia/cuda:12.2.2-devel-ubuntu22.04
+  pcd-env:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: ubuntu:22.04
     container_name: ambiente_pcd
     working_dir: /app
-    
+    privileged: true
+    shm_size: '1gb'
     volumes:
       - .:/app
-      
+    deploy:
+      resources:
+        limits:
+          cpus: '4.0'
+          memory: 4G
+    command: ["tail", "-f", "/dev/null"]
+
+  cuda-env:
+    profiles: ["gpu"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BASE_IMAGE: nvidia/cuda:12.2.2-devel-ubuntu22.04
+    container_name: ambiente_pcd_cuda
+    working_dir: /app
+    privileged: true
+    shm_size: '1gb'
+    volumes:
+      - .:/app
     deploy:
       resources:
         limits:
@@ -19,9 +41,4 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-              
-    command: >
-      /bin/bash -c "
-      apt-get update && 
-      apt-get install -y build-essential && 
-      tail -f /dev/null"
+    command: ["tail", "-f", "/dev/null"]

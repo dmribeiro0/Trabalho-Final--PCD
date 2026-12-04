@@ -7,8 +7,11 @@
 #   make omp        build OpenMP version
 #   make pthread    build Pthreads version
 #   make cuda       build CUDA version (if nvcc available)
-#   make runner     build the CPU cycle-test runner (seq/omp/pthread)
-#   make cuda-runner build the CUDA cycle-test runner (needs nvcc + GPU)
+#   make runner         build the CPU cycle-test runner (seq/omp/pthread)
+#   make cuda-runner    build the CUDA cycle-test runner (needs nvcc + GPU)
+#   make benchmark-mpi  build unified MPI+OpenMP+Pthreads benchmark binary
+#   make benchmark-90   run 90-cycle benchmark for P=2 and P=4 inside container
+#   make plot           generate comparative tables and PNG charts in Python
 #   make cycle-test MODE=.. KERNEL=.. IMAGE=.. N=.. THREADS=..  run one cycle -> CSV
 #   make cycle-all  N=.. THREADS=..    run cycles for all CPU modes x kernels -> CSVs
 #   make test-all   run all convolution tests (all modes x all kernels)
@@ -18,6 +21,7 @@
 # src/core/ for shared logic.
 
 CC      = gcc
+MPICC   = mpicc
 CXX     = g++
 CFLAGS  = -Wall -Wextra -std=c11 -O3 -Iinclude/core -Iinclude/parallel -pthread
 CFLAGS_OMP = $(CFLAGS) -fopenmp
@@ -39,10 +43,12 @@ CORE_SRC = $(SRC_DIR)/core/image.c \
            $(SRC_DIR)/core/energy.c \
            $(SRC_DIR)/core/csv.c
 
-# Fonte do runner (driver de cycle tests)
+# Fonte do runner (driver de cycle tests) e benchmark completo (90 ciclos)
 RUNNER_SRC = $(SRC_DIR)/tools/runner.c
+BENCH_SRC  = $(SRC_DIR)/tools/benchmark.c
 
 # Fontes paralelos
+MPI_SRC  = $(SRC_DIR)/core/convolution_mpi.c
 CUDA_SRC = $(SRC_DIR)/parallel/convolution_cuda.cu
 CUDA_CORE_OBJ = $(patsubst $(SRC_DIR)/core/%.c,$(BIN_DIR)/cuda/%.o,$(CORE_SRC) $(SRC_DIR)/core/main.c)
 
@@ -53,13 +59,14 @@ BIN_PTHREAD = $(BIN_DIR)/pthread/convolve_pthread
 BIN_CUDA  = $(BIN_DIR)/cuda/convolve_cuda
 BIN_RUNNER = $(BIN_DIR)/runner/runner
 BIN_RUNNER_CUDA = $(BIN_DIR)/runner/runner_cuda
+BIN_BENCH_MPI = $(BIN_DIR)/benchmark/benchmark_mpi
 
 # Kernels
 KERNELS = laplacian sobel_h sobel_v sharpen blur
 # Modos
 MODES = seq omp pthread cuda
 
-.PHONY: all main seq omp pthread cuda clean test-all all_parallel runner cuda-runner cycle-test cycle-all
+.PHONY: all main seq omp pthread cuda clean test-all all_parallel runner cuda-runner benchmark-mpi benchmark-90 plot cycle-test cycle-all
 
 all: seq
 
@@ -87,6 +94,11 @@ $(BIN_PTHREAD): $(CORE_SRC) $(SRC_DIR)/core/main.c
 $(BIN_RUNNER): $(CORE_SRC) $(RUNNER_SRC)
 	mkdir -p $(@D)
 	$(CC) $(CFLAGS_OMP) $^ -o $@ $(LDFLAGS_OMP) -pthread
+
+# Benchmark unificado (seq + omp + pthread + mpi) para os 90 ciclos no container.
+$(BIN_BENCH_MPI): $(CORE_SRC) $(MPI_SRC) $(BENCH_SRC)
+	mkdir -p $(@D)
+	$(MPICC) $(CFLAGS_OMP) -DHAVE_MPI $^ -o $@ $(LDFLAGS_OMP) -pthread
 
 # Binário CUDA (se nvcc disponível)
 $(BIN_DIR)/cuda/%.o: $(SRC_DIR)/core/%.c
@@ -125,6 +137,15 @@ pthread: $(BIN_PTHREAD)
 cuda: $(BIN_CUDA)
 runner: $(BIN_RUNNER)
 cuda-runner: $(BIN_RUNNER_CUDA)
+benchmark-mpi: $(BIN_BENCH_MPI)
+
+# Executa os 90 ciclos dentro do container Docker (seq -> omp -> pthread -> mpi)
+benchmark-90:
+	bash scripts/run_benchmark.sh
+
+# Gera tabelas e gráficos comparativos a partir do CSV de benchmark
+plot:
+	python3 scripts/plot_results.py
 
 # Todos os paralelos
 all_parallel: seq omp pthread cuda

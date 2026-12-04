@@ -1,4 +1,4 @@
-#include "../include/convolution.h"
+#include "convolution.h"
 #include <mpi.h>
 #include <stdlib.h>
 #include <string.h>

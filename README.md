@@ -1,6 +1,6 @@
 # Filtros convolucionais paralelos — projeto experimental
 
-Este projeto compara a aplicação de filtros convolucionais em imagens usando execução sequencial, OpenMP, Pthreads e CUDA. A pesquisa pretende investigar como a divisão dos dados afeta o desempenho e a eficiência energética. A hipótese é que blocos com boa localidade de memória tenham melhor desempenho que divisões cíclicas ou blocos muito pequenos.
+Este projeto compara a aplicação de filtros convolucionais em imagens usando execução sequencial, OpenMP, Pthreads, MPI e CUDA. A pesquisa pretende investigar como a divisão dos dados afeta o desempenho e a eficiência energética. A hipótese é que blocos com boa localidade de memória tenham melhor desempenho que divisões cíclicas ou blocos muito pequenos.
 
 ## Estado atual
 
@@ -59,6 +59,81 @@ time_s,flops,mflops,energy_joules,avg_power_w,mflops_per_watt,speedup,efficiency
 
 Campos indisponíveis (ex.: energia sem RAPL, eficiência de CUDA) são gravados como `NA`. Se o ficheiro já existir, novas linhas são acrescentadas sem repetir o cabeçalho.
 
+## Benchmark completo em container (90 ciclos — P = 2 e P = 4)
+
+O benchmark comparativo completo entre **Sequencial (`seq`)**, **OpenMP (`omp`)**, **Pthreads (`pthread`)** e **MPI (`mpi`)** deve ser executado **dentro do container Docker** (`ambiente_pcd`, configurado com 4 CPUs, 4 GB de RAM, OpenMPI e Python).
+
+### 1. Construir e iniciar o container
+
+```sh
+docker compose up -d --build
+```
+
+> Para subir a variante com suporte a GPU NVIDIA (opcional), use `docker compose --profile gpu up -d --build`.
+
+### 2. Executar os 90 ciclos para P = 2 e P = 4
+
+```sh
+docker compose exec pcd-env bash scripts/run_benchmark.sh
+```
+
+O script compila `bin/benchmark/benchmark_mpi` e executa duas baterias seguidas (`P = 2` e `P = 4`), com a seguinte ordem de laços em cada bateria:
+
+```text
+para ciclo = 1 .. 90              (novo grupo de processos mpirun + limpeza de page cache)
+  para imagem em images/          (todas as imagens da pasta, ordenadas)
+    1. seq     (P = 1)            -> 5 filtros encadeados em sequência
+    2. omp     (P = 2 ou 4)       -> 5 filtros encadeados em sequência
+    3. pthread (P = 2 ou 4)       -> 5 filtros encadeados em sequência
+    4. mpi     (P = 2 ou 4)       -> 5 filtros encadeados em sequência
+```
+
+**Garantia de limpeza de RAM/cache entre execuções:**
+1. Cada ciclo (`1..90`) inicia em um novo grupo de processos do SO (`mpirun`).
+2. Antes de cada ciclo, executa `sync` e `echo 3 > /proc/sys/vm/drop_caches` dentro do container privilegiado.
+3. Antes de cada modo (`seq`, `omp`, `pthread`, `mpi`), os buffers anteriores são zerados (`memset`), liberados com `free` + `malloc_trim(0)`, o cache da CPU (L1/L2/L3) é limpo com um buffer de varredura (`32 MB`) e a imagem é recarregada do disco fora da região cronometrada. Durante `seq`, `omp` e `pthread`, os ranks MPI trabalhadores dormem em `read()` bloqueante (0% de CPU).
+
+**Opções via variáveis de ambiente** (exemplo para teste rápido de validação):
+
+```sh
+# Teste rápido (2 ciclos, 6 imagens, P=2 e P=4)
+docker compose exec -e CYCLES=2 -e MAX_IMAGES=6 pcd-env bash scripts/run_benchmark.sh
+
+# Rodar apenas P=4 com 90 ciclos
+docker compose exec -e PROCS_LIST="4" pcd-env bash scripts/run_benchmark.sh
+```
+
+Variáveis aceitas: `CYCLES` (padrão `90`), `PROCS_LIST` (padrão `"2 4"`), `IMAGES_DIR` (padrão `images`), `KERNEL_SIZE` (padrão `3`), `FLUSH_MB` (padrão `32`), `MAX_IMAGES` (padrão `0` = todas), `RUN_PLOT` (padrão `1`).
+
+### 3. Gerar tabelas e gráficos comparativos em Python
+
+Ao final de `scripts/run_benchmark.sh`, os gráficos e tabelas são gerados automaticamente. Para gerar/atualizar manualmente a partir dos CSVs já coletados:
+
+```sh
+docker compose exec pcd-env make plot
+```
+
+Ou passando caminhos específicos:
+
+```sh
+docker compose exec pcd-env python3 scripts/plot_results.py \
+  --csv results/csv/benchmark_90_cycles_p2.csv results/csv/benchmark_90_cycles_p4.csv \
+  --plots-dir results/plots \
+  --reports-dir results/reports
+```
+
+**Arquivos gerados:**
+- `results/csv/`: `benchmark_90_cycles_p2.csv` e `benchmark_90_cycles_p4.csv`.
+- `results/reports/{p2,p4,comparativo}/`: tabelas em `.csv`, `.md` e `.tex` (LaTeX), além do consolidado `resumo_comparativo.md` e `resumo_comparativo_p2_vs_p4.md`.
+- `results/plots/{p2,p4}/`: tempo médio por modo, speedup e eficiência paralela, MFLOPS, boxplot dos 90 ciclos, evolução ao longo dos 90 ciclos, escalabilidade por tamanho da imagem e top 10 maiores imagens (mais energia/MFLOPS por Watt quando RAPL estiver disponível).
+- `results/plots/comparativo/`: comparação direta `P = 2` vs `P = 4` (tempo por ciclo, curvas de escalabilidade forte de speedup e eficiência, MFLOPS e speedup por porte de imagem).
+
+### 4. Encerrar o container
+
+```sh
+docker compose down
+```
+
 ## Compilação e testes
 
 São necessários GCC e `make`. Para CUDA, também são necessários `nvcc` e uma GPU NVIDIA disponível.
@@ -89,8 +164,11 @@ As opções `-i` (imagem) e `-k` (filtro) são obrigatórias. Use `-m` para sele
 
 ## Organização
 
-- `src/core/` e `include/core/`: interface de linha de comando, carregamento de imagens, filtros, cronômetro (`timer.c`, agora com `gettimeofday`), convolução sequencial/OpenMP/Pthreads, e os módulos de métricas (`metrics.c`), energia RAPL (`energy.c`) e escrita de CSV (`csv.c`). `matrix.c` continua reservado para desenvolvimento futuro.
+- `src/core/` e `include/core/`: interface de linha de comando, carregamento de imagens, filtros, cronômetro (`timer.c`, agora com `gettimeofday`), convolução sequencial/OpenMP/Pthreads (`convolution.c`), convolução MPI (`convolution_mpi.c`), e os módulos de métricas (`metrics.c`), energia RAPL (`energy.c`) e escrita de CSV (`csv.c`). `matrix.c` continua reservado para desenvolvimento futuro.
 - `src/tools/runner.c`: driver dos *cycle tests* (compilado em `bin/runner/runner` e, com CUDA, `bin/runner/runner_cuda`).
+- `src/tools/benchmark.c`: driver unificado (`seq -> omp -> pthread -> mpi`) com pipeline encadeado dos 5 filtros e limpeza de cache/RAM, compilado via `make benchmark-mpi`.
+- `scripts/run_benchmark.sh` e `scripts/plot_results.py`: automação dos 90 ciclos no container (para `P = 2` e `P = 4`) e geração de tabelas e gráficos comparativos em Python.
+- `Dockerfile` e `docker-compose.yml`: definição do container `ambiente_pcd` (4 CPUs, 4 GB RAM, OpenMPI e Python).
 - `src/parallel/convolution_cuda.cu`: implementação CUDA. Os arquivos OpenMP e Pthreads neste diretório não são usados pela compilação atual; essas implementações estão em `src/core/convolution.c`.
 - `images/a.jpg`: imagem de exemplo usada por `make test-all`.
 - `config/defaults.yaml`: proposta de configuração dos experimentos, ainda sem integração com a aplicação.

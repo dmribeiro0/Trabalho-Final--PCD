@@ -181,3 +181,12 @@ void apply_convolution_cuda(Image *input, Kernel *kernel, Image *output) {
     exit(1);
 }
 #endif
+
+/* Stub para MPI (implementado em src/core/convolution_mpi.c) */
+#ifndef HAVE_MPI
+void apply_convolution_mpi(Image *input, Kernel *kernel, Image *output) {
+    (void)input; (void)kernel; (void)output;
+    fprintf(stderr, "Erro: MPI não compilado neste binário (compile com -DHAVE_MPI e mpicc)\n");
+    exit(1);
+}
+#endif
