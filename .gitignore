@@ -1,4 +1,6 @@
 .kiro
+.gpt
+results/
 
 # Bibliography PDFs
 bibliografia/
@@ -13,3 +15,4 @@ run_tests
 bin/*
 !bin/.gitkeep
 *.exe
+outputs

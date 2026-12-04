@@ -1,16 +1,25 @@
 /* convolution.c — convolution module implementation.
  *
- * Implements the interface declared in include/convolution.h: the general and
- * separable convolution routines. This is the compute core to be parallelized
- * in later phases (OpenMP / Pthreads / CUDA).
- *
- * TODO: implement this module.
+ * Implements all convolution variants: sequential, OpenMP, Pthreads.
+ * CUDA implementation is in src/parallel/convolution_cuda.cu.
  */
-#include "../include/convolution.h"
+
+#include "convolution.h"
 #include <stdlib.h>
+#include <stdio.h>
 #include <pthread.h>
 
-#define NUM_THREADS 4
+/* Número de threads usado por OpenMP e Pthreads (configurável em runtime). */
+static int g_num_threads = 4;
+
+void convolution_set_num_threads(int n) {
+    g_num_threads = (n >= 1) ? n : 1;
+}
+
+int convolution_get_num_threads(void) {
+    return g_num_threads;
+}
+
 typedef struct {
     Image *input;
     Kernel *kernel;
@@ -19,6 +28,7 @@ typedef struct {
     int end_y;
 } ThreadArgs;
 
+/* Sequential implementation */
 void apply_convolution_sequential(Image *input, Kernel *kernel, Image *output) {
     int w = input->width;
     int h = input->height;
@@ -52,6 +62,8 @@ void apply_convolution_sequential(Image *input, Kernel *kernel, Image *output) {
     }
 }
 
+/* OpenMP implementation - compiles only when _OPENMP is defined */
+#ifdef _OPENMP
 void apply_convolution_openmp(Image *input, Kernel *kernel, Image *output) {
     int w = input->width;
     int h = input->height;
@@ -62,7 +74,7 @@ void apply_convolution_openmp(Image *input, Kernel *kernel, Image *output) {
     output->height = h;
     output->data = (float *)malloc(w * h * 3 * sizeof(float)); 
 
-    #pragma omp parallel for
+    #pragma omp parallel for num_threads(g_num_threads)
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
             for (int c = 0; c < 3; c++) { 
@@ -85,7 +97,14 @@ void apply_convolution_openmp(Image *input, Kernel *kernel, Image *output) {
         }
     }
 }
+#else
+/* Stub para OpenMP quando _OPENMP não está definido */
+void apply_convolution_openmp(Image *input, Kernel *kernel, Image *output) {
+    (void)input; (void)kernel; (void)output;
+}
+#endif
 
+/* Pthreads implementation */
 void *pthread_worker(void *args) {
     ThreadArgs *targs = (ThreadArgs *)args;
     int w = targs->input->width;
@@ -123,21 +142,42 @@ void apply_convolution_pthread(Image *input, Kernel *kernel, Image *output) {
     output->height = h;
     output->data = (float *)malloc(w * h * 3 * sizeof(float));
 
-    pthread_t threads[NUM_THREADS];
-    ThreadArgs args[NUM_THREADS];
+    int nt = g_num_threads;
+    if (nt < 1) nt = 1;
 
-    int chunk_size = h / NUM_THREADS;
+    pthread_t *threads = (pthread_t *)malloc(nt * sizeof(*threads));
+    ThreadArgs *args = (ThreadArgs *)malloc(nt * sizeof(*args));
+    if (!threads || !args) {
+        fprintf(stderr, "Erro: falha ao alocar estruturas de threads\n");
+        free(threads);
+        free(args);
+        return;
+    }
 
-    for (int i = 0; i < NUM_THREADS; i++) {
+    int chunk_size = h / nt;
+
+    for (int i = 0; i < nt; i++) {
         args[i].input = input;
         args[i].kernel = kernel;
         args[i].output = output;
         args[i].start_y = i * chunk_size;
-        args[i].end_y = (i == NUM_THREADS - 1) ? h : (i + 1) * chunk_size;
+        args[i].end_y = (i == nt - 1) ? h : (i + 1) * chunk_size;
         pthread_create(&threads[i], NULL, pthread_worker, &args[i]);
     }
 
-    for (int i = 0; i < NUM_THREADS; i++) {
+    for (int i = 0; i < nt; i++) {
         pthread_join(threads[i], NULL);
     }
+
+    free(threads);
+    free(args);
 }
+
+/* Stub para CUDA (implementado em src/parallel/convolution_cuda.cu) */
+#ifndef HAVE_CUDA
+void apply_convolution_cuda(Image *input, Kernel *kernel, Image *output) {
+    (void)input; (void)kernel; (void)output;
+    fprintf(stderr, "Erro: CUDA não implementado ou não disponível\n");
+    exit(1);
+}
+#endif
