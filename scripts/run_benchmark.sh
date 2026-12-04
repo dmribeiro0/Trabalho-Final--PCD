@@ -22,6 +22,7 @@
 set -euo pipefail
 
 CYCLES="${CYCLES:-90}"
+START_CYCLE="${START_CYCLE:-1}"
 PROCS_LIST="${PROCS_LIST:-2 4}"
 IMAGES_DIR="${IMAGES_DIR:-images}"
 KERNEL_SIZE="${KERNEL_SIZE:-3}"
@@ -93,7 +94,7 @@ for PROCS in $PROCS_LIST; do
     echo "----------------------------------------------------------------"
     BATCH_START=$(date +%s)
 
-    for cycle in $(seq 1 "$CYCLES"); do
+    for cycle in $(seq "$START_CYCLE" "$CYCLES"); do
         # Limpa buffers de disco e page cache do kernel entre ciclos
         sync
         if [ "$CAN_DROP_CACHES" -eq 1 ]; then
@@ -113,7 +114,8 @@ for PROCS in $PROCS_LIST; do
 
         NOW_TS=$(date +%s)
         ELAPSED=$((NOW_TS - BATCH_START))
-        AVG_CYCLE=$((ELAPSED / cycle))
+        DONE_IN_BATCH=$((cycle - START_CYCLE + 1))
+        AVG_CYCLE=$((ELAPSED / DONE_IN_BATCH))
         REM_CYCLES=$((CYCLES - cycle))
         ETA=$((AVG_CYCLE * REM_CYCLES))
         echo "  [P=$PROCS] Progresso: $cycle/$CYCLES ciclos | decorrido: ${ELAPSED}s | ETA bateria: ${ETA}s"

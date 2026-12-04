@@ -1,0 +1,27 @@
+\begin{table}[htbp]
+\centering
+\caption{Desempenho por faixa de resolução da imagem (P=2)}
+\label{tab:tabela_por_tamanho_imagem}
+\begin{tabular}{lrrrrrrrrr}
+\hline
+Faixa de Resolucao & Imagens & Modo & P & Tempo Medio (s) & Desvio Padrao (s) & Speedup Medio & Speedup Global & Eficiencia Global (\%) & MFLOPS Medio \\
+\hline
+Pequena (<0.3 MP) & 58 & Sequencial & 1 & 0.0262 & 0.0066 & 1.0000 & 1.0000 & 100.0000 & 2465.5183 \\
+Pequena (<0.3 MP) & 58 & OpenMP & 2 & 0.0165 & 0.0052 & 1.6561 & 1.5907 & 79.5353 & 4052.8256 \\
+Pequena (<0.3 MP) & 58 & Pthreads & 2 & 0.0248 & 0.0059 & 1.0609 & 1.0563 & 52.8130 & 2592.9522 \\
+Pequena (<0.3 MP) & 58 & MPI & 2 & 0.0234 & 0.0065 & 1.1469 & 1.1198 & 55.9898 & 2802.4879 \\
+Média (0.3-1.0 MP) & 27 & Sequencial & 1 & 0.0552 & 0.0149 & 1.0000 & 1.0000 & 100.0000 & 2396.5723 \\
+Média (0.3-1.0 MP) & 27 & OpenMP & 2 & 0.0340 & 0.0099 & 1.6525 & 1.6201 & 81.0065 & 3934.5930 \\
+Média (0.3-1.0 MP) & 27 & Pthreads & 2 & 0.0487 & 0.0117 & 1.1346 & 1.1331 & 56.6534 & 2697.8431 \\
+Média (0.3-1.0 MP) & 27 & MPI & 2 & 0.0519 & 0.0174 & 1.0945 & 1.0620 & 53.0976 & 2609.6038 \\
+Grande (1.0-3.0 MP) & 21 & Sequencial & 1 & 0.1609 & 0.0492 & 1.0000 & 1.0000 & 100.0000 & 2397.0530 \\
+Grande (1.0-3.0 MP) & 21 & OpenMP & 2 & 0.0977 & 0.0298 & 1.6594 & 1.6480 & 82.3977 & 3958.0232 \\
+Grande (1.0-3.0 MP) & 21 & Pthreads & 2 & 0.1368 & 0.0402 & 1.1773 & 1.1764 & 58.8194 & 2806.7167 \\
+Grande (1.0-3.0 MP) & 21 & MPI & 2 & 0.1475 & 0.0466 & 1.1034 & 1.0908 & 54.5401 & 2633.9160 \\
+Muito Grande (>3.0 MP) & 7 & Sequencial & 1 & 1.6408 & 1.0224 & 1.0000 & 1.0000 & 100.0000 & 2140.0561 \\
+Muito Grande (>3.0 MP) & 7 & OpenMP & 2 & 0.9525 & 0.5807 & 1.7025 & 1.7227 & 86.1367 & 3638.7803 \\
+Muito Grande (>3.0 MP) & 7 & Pthreads & 2 & 1.3203 & 0.8160 & 1.2365 & 1.2427 & 62.1371 & 2642.5889 \\
+Muito Grande (>3.0 MP) & 7 & MPI & 2 & 1.7506 & 1.1869 & 0.9887 & 0.9373 & 46.8639 & 2111.8433 \\
+\hline
+\end{tabular}
+\end{table}
